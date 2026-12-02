@@ -6,7 +6,10 @@ name: Advisories
 # redden an innocent PR trains people to ignore red. On a cron, a red run
 # means exactly one thing — a crate in Cargo.lock has a known advisory — and
 # the badge in README.md keeps that visible on the front page rather than
-# buried in the Actions tab. A cron is only worth what its reader gives it.
+# buried in the Actions tab. A cron is only worth what its reader gives it,
+# and a badge has no reader until someone opens the page: this check once sat
+# red for 23 days. So a red run also opens a tracking issue, which notifies,
+# and the next green run closes it.
 on:
   schedule:
     - cron: "31 6 * * *"
@@ -31,3 +34,54 @@ jobs:
       - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
         with:
           command: check advisories
+
+  # Kept apart from the job above so that the token able to write issues is
+  # never present while a third-party action runs. No checkout, no actions:
+  # only the gh CLI against this repository.
+  report:
+    name: Tracking issue
+    needs: advisories
+    if: ${{ always() && needs.advisories.result != 'cancelled' && needs.advisories.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RESULT: ${{ needs.advisories.result }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      TITLE: Advisories check is failing
+    steps:
+      - name: Open or close the tracking issue
+        run: |
+          # One issue at a time, found by exact title among open issues
+          # opened by a bot, so that an issue someone else files under the
+          # same title can neither suppress this one nor be closed by it.
+          number=$(gh issue list --state open \
+            --search "in:title \"$TITLE\"" --json number,title,author \
+            --jq 'map(select(.title == env.TITLE and .author.is_bot)) | first | .number // empty')
+
+          if [ "$RESULT" = "success" ]; then
+            if [ -n "$number" ]; then
+              gh issue close "$number" --comment "Green again: $RUN_URL"
+            fi
+            exit 0
+          fi
+
+          # Already tracked: say nothing. A comment a day is how a signal
+          # becomes noise.
+          if [ -n "$number" ]; then
+            echo "already tracked in #$number"
+            exit 0
+          fi
+
+          gh issue create --title "$TITLE" --body "$(cat <<EOF
+          The daily advisory check failed: $RUN_URL
+
+          A crate in \`Cargo.lock\` has a RustSec advisory or was yanked. The run log names it and the fixed version, if there is one. To reproduce locally:
+
+              cargo deny check advisories
+
+          Dependency fixes change \`Cargo.lock\`, so they need a version bump (see CONTRIBUTING.md § Versioning). This issue closes itself on the next green run.
+          EOF
+          )"
