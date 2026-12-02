@@ -52,3 +52,9 @@ unknown-git = "deny"
 # not on PRs, because a new CVE flips the answer with no code change and a
 # gate that reddens an innocent PR trains people to ignore it.
 yanked = "deny"
+# Unmaintained crates are reported anywhere in the graph, not only for direct
+# dependencies. Stated rather than left to the default because the default has
+# changed between cargo-deny releases, and a tool upgrade is not the place for
+# this policy to move. A transitive crate that cannot be replaced gets a named
+# `ignore` entry with its reason, the same way a license exception does.
+unmaintained = "all"
