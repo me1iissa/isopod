@@ -31,7 +31,8 @@ use std::time::Duration;
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{
-    Implementation, Meta, ProgressNotificationParam, ServerCapabilities, ServerInfo,
+    Implementation, MetaObject, ProgressNotificationParam, RequestMetaObject, ServerCapabilities,
+    ServerConfig,
 };
 use rmcp::{
     tool, tool_handler, tool_router, ErrorData, Json, Peer, RoleServer, ServerHandler, ServiceExt,
@@ -152,8 +153,8 @@ async fn read_stdin_file_limited(path: &std::path::Path, limit: u64) -> Result<V
 /// The `_meta` map attached to the `sandbox_run` tool definition, declaring the
 /// Anthropic max-result-size hint. Referenced by the `#[tool(meta = …)]`
 /// attribute on [`Isopod::sandbox_run`].
-fn sandbox_run_meta() -> Meta {
-    let mut meta = Meta::new();
+fn sandbox_run_meta() -> MetaObject {
+    let mut meta = MetaObject::new();
     meta.insert(
         "anthropic/maxResultSizeChars".to_string(),
         serde_json::json!(MAX_RESULT_SIZE_CHARS),
@@ -851,7 +852,7 @@ issue calls from separate agents.",
     async fn sandbox_run(
         &self,
         params: Parameters<SandboxRunParams>,
-        meta: Meta,
+        meta: RequestMetaObject,
         peer: Peer<RoleServer>,
     ) -> Result<Json<SandboxRunResult>, ErrorData> {
         // The MCP-side root span: everything the server does before and after
@@ -872,7 +873,7 @@ issue calls from separate agents.",
     async fn sandbox_run_impl(
         &self,
         params: Parameters<SandboxRunParams>,
-        meta: Meta,
+        meta: RequestMetaObject,
         peer: Peer<RoleServer>,
     ) -> Result<Json<SandboxRunResult>, ErrorData> {
         let p = params.0;
@@ -1265,8 +1266,8 @@ eventually disappear — read logs you care about promptly."
 impl ServerHandler for Isopod {
     /// Advertise tool support and the usage instructions (front-loaded trigger
     /// phrases) to the connecting MCP client.
-    fn get_info(&self) -> ServerInfo {
-        ServerInfo::new(ServerCapabilities::builder().enable_tools().build())
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_instructions(INSTRUCTIONS)
             .with_server_info(
                 Implementation::new("isopod", env!("CARGO_PKG_VERSION"))

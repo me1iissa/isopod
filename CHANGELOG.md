@@ -6,6 +6,32 @@ All notable changes to isopod. The format follows
 features or breaking changes, patch = fixes). See CONTRIBUTING.md §
 Versioning for the policy.
 
+## [0.21.1] — 2026-12-02
+
+Dependencies. Clears the daily advisory check, red since 2026-11-09. No
+isopod build was exposed to either `rmcp` vulnerability: both are in client
+code (`auth`, the Streamable HTTP clients) that `isopod-mcp`, a stdio server,
+never compiled.
+
+### Fixed
+
+- `rmcp` 2.2.0 → 3.12.1, closing RUSTSEC-2026-0457 (OAuth client SSRF) and
+  RUSTSEC-2026-0462 (unbounded response buffering in the HTTP clients).
+- `chrono` is no longer in the dependency graph (RUSTSEC-2026-0543,
+  unmaintained). It arrived only through an `rmcp` default feature; `rmcp` is
+  now built with default features off.
+- `pin-project-lite` 0.2.17 → 0.2.19; 0.2.17 was yanked.
+
+### Changed
+
+- Tool `outputSchema`s now describe what is actually serialized. `rmcp` 3
+  derives them from the serialize side of each type, so fields that are
+  omitted when empty (`copied`, `egress.injected`) are no longer listed as
+  `required`, and fields that are always present but nullable (`exit_code`,
+  `signal`, a stage's `parent` and `base_sha256`, an image's `bytes`,
+  `source_ref` and `stale_reason`) now are. Input schemas, tool names and the
+  wire format are unchanged.
+
 ## [0.21.0] — 2026-11-25
 
 Security. A second, deeper review, aimed at the VM boundary itself and at what

@@ -1,7 +1,7 @@
 # Using isopod as an MCP server in Claude Code
 
 isopod exposes its sandbox/stage/VM operations as MCP tools over stdio, via a
-dedicated binary crate (`crates/mcp`, package `isopod-mcp`) built on rmcp 2.2.
+dedicated binary crate (`crates/mcp`, package `isopod-mcp`) built on rmcp 3.
 This doc covers building the server, registering it two ways (project-scope
 `.mcp.json` and the bundled plugin), the tool list, and a few end-to-end
 example prompts.
