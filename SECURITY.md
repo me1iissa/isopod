@@ -304,6 +304,7 @@ is its text.
 - **Prefer a tight allowlist to no network at all** when the workload genuinely needs one dependency source: `--allow-host pypi.org --allow-host '*.pythonhosted.org'` fails closed on everything else and leaves an audit trail. Use `--deny-egress` to watch a suspect dependency's outbound attempts without letting any of them succeed.
 - **Keep it single-tenant** unless the jail is enabled — do not rely on one unjailed isopod host to isolate mutually distrusting tenants from each other.
 - **Do not bake secrets into a stage** that will be forked and shared; forks inherit the stage's contents.
+- **Treat the HTTP transport's token as shell access.** `isopod-mcp --http` lets its caller run code in VMs on this host and manage this user's stages. It binds loopback only, refuses to start without a bearer token, validates `Host`, and keeps `stdin_file`/`copy_out` off unless `ISOPOD_MCP_HOST_IO=on` — but there is one token and no per-caller identity, so every holder is the same principal. It has no TLS: reach it from another machine through an SSH forward or a TLS reverse proxy, never by rebinding it. See [docs/mcp-usage.md](docs/mcp-usage.md#option-3-over-http-for-a-client-that-cannot-spawn-the-server).
 - **Prune regularly.** `vm_gc` reaps orphaned Firecracker processes and old VM record directories; `stage_rm` removes stages you no longer need.
 
 The filtered-egress claims above are exercised against a real VM and recorded, attempt by attempt, in [docs/egress-ledger.md](docs/egress-ledger.md) — including which of the two layers caught each one.

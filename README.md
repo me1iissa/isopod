@@ -175,7 +175,7 @@ flowchart TB
 | `crates/proto` | `isopod-proto` | The host↔guest vsock RPC contract (length-prefixed serde-JSON frames). |
 | `crates/guest-agent` | `isopod-guest-agent` | Static musl binary that runs as PID 1 in the guest: mounts the overlay, pivots root, syncs the clock, serves exec/file RPC on vsock. |
 | `crates/cli` | `isopod` | The `isopod` binary: `run`, `stage`, `vm`, `warmpool`, `setup`, `image`, `dev`. |
-| `crates/mcp` | `isopod-mcp` | The rmcp 3 stdio MCP server for Claude Code. |
+| `crates/mcp` | `isopod-mcp` | The rmcp 3 MCP server: stdio for Claude Code, `--http` for clients that cannot spawn it (Open WebUI, remote agents). |
 | `crates/jail` | `isopod-jail` | The optional rootless microjail that wraps each Firecracker process (user/pid namespaces, minimal chroot, per-VM cgroup caps). |
 | `crates/oci-unpack` | `isopod-oci-unpack` | Confined extractor for OCI image layer tars (whiteouts, hard links, anti-bomb ceilings), plus an image-layout reader that digest-verifies every blob before it is used. Standalone: not yet wired into any command. |
 

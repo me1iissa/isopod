@@ -19,9 +19,10 @@ the build. From a source checkout:
 cargo build --release -p isopod-mcp
 ```
 
-Produces `target/release/isopod-mcp`. It is a stdio server — Claude Code
-spawns it as a subprocess per session; it is not a long-running daemon you
-start yourself. All state (VM records, stages, network slots) lives under
+Produces `target/release/isopod-mcp`. By default it is a stdio server — Claude
+Code spawns it as a subprocess per session; it is not a long-running daemon you
+start yourself (for a client that cannot spawn it, see
+[Option 3](#option-3-over-http-for-a-client-that-cannot-spawn-the-server)). All state (VM records, stages, network slots) lives under
 `~/.isopod`, exactly as it does for the `isopod` CLI — the MCP server and the
 CLI share `isopod-core` and read/write the same on-disk store.
 
@@ -133,6 +134,52 @@ sandbox still needs `/dev/kvm`, a Firecracker binary, guest images and one
 `sudo isopod setup`. That plugin would connect cleanly and then fail on the
 first `sandbox_run`, which is a worse failure than refusing at startup — it
 arrives later and looks like a bug rather than a missing install.
+
+## Option 3: over HTTP, for a client that cannot spawn the server
+
+Open WebUI in a container, an agent on another machine, anything that speaks
+MCP but cannot start `isopod-mcp` as a child process: run the server yourself
+and point the client at a URL.
+
+```sh
+umask 077
+openssl rand -base64 32 > ~/.isopod/mcp-http.token
+isopod-mcp --http 127.0.0.1:8765 --token-file ~/.isopod/mcp-http.token
+```
+
+The endpoint is `http://127.0.0.1:8765/mcp`, streamable HTTP, and the client
+sends `Authorization: Bearer <token>`. The tools are the stdio server's.
+
+Every caller of this socket can run code in a VM on this host, so the
+transport is hard to expose by accident:
+
+| Rule | What it means for you |
+|---|---|
+| A token is required | The server does not start without `--token-file` (mode 600) or `ISOPOD_MCP_HTTP_TOKEN`, at least 32 characters. A request without it gets `401` and nothing else. |
+| Loopback only | `--http 0.0.0.0:8765` is refused. There is no TLS in the server, so the token must not cross a network in clear. |
+| `Host` is checked | Loopback names are accepted; any other name the client uses must be passed with `--http-host`. |
+| Host paths are off | `stdin_file` and `copy_out` are refused unless the server was started with `ISOPOD_MCP_HOST_IO=on`. They name files on *this* machine, which a remote client is not on. Use `stdin` and `stdout` instead. |
+
+To serve a client on another machine, bring its connection to loopback rather
+than moving the socket to the network. An SSH remote forward does it with
+nothing new listening on either LAN:
+
+```sh
+# on the isopod host: the other machine's 127.0.0.1:8765 now reaches this server
+ssh -N -R 127.0.0.1:8765:127.0.0.1:8765 user@other-machine
+```
+
+A client inside Docker on that machine reaches the forward as
+`host.docker.internal:8765`, so the server needs
+`--http-host host.docker.internal:8765` to accept that name. In Open WebUI, add
+it under *Admin Settings → External Tools* as type **MCP (Streamable HTTP)**,
+URL `http://host.docker.internal:8765/mcp`, auth **Bearer** with the token.
+
+What an HTTP client can do is what any MCP client can: run commands in VMs
+with whatever egress it asks for, and list, commit and remove stages in this
+user's store. It can spend an injected credential only if the operator marked
+that alias `"mcp": true`. Give the token to a client you would let do those
+things, and to nothing else.
 
 ## Making the sandbox the default
 
