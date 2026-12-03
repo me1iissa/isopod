@@ -116,6 +116,35 @@ impl HostIo {
         }
     }
 
+    /// The policy for a server reached over HTTP rather than spawned by its
+    /// client.
+    ///
+    /// A stdio client shares the server's working directory, so "a path under
+    /// the cwd" means the client's own project. An HTTP client is somewhere
+    /// else: a host path it names is a path on a machine it is not on, and the
+    /// working directory is wherever the operator happened to start the server.
+    /// Both arguments are therefore off unless the operator turned them on by
+    /// name, with `ISOPOD_MCP_HOST_IO=on` (the per-argument switches and the
+    /// root still apply on top).
+    #[must_use]
+    pub fn from_env_remote() -> Self {
+        let opted_in = std::env::var("ISOPOD_MCP_HOST_IO").is_ok_and(|v| {
+            matches!(
+                v.trim().to_ascii_lowercase().as_str(),
+                "on" | "1" | "true" | "yes" | "enabled"
+            )
+        });
+        if opted_in {
+            Self::from_env()
+        } else {
+            Self {
+                root: Self::root_from_env(),
+                read_enabled: false,
+                write_enabled: false,
+            }
+        }
+    }
+
     /// The confinement root: the override if set, else the working directory.
     ///
     /// A cwd that cannot be read fails **closed** — `root` becomes an
@@ -225,7 +254,8 @@ impl HostIo {
         };
         if !enabled {
             return Err(format!(
-                "{} is disabled on this isopod MCP server ({}=off). Pass the data \
+                "{} is disabled on this isopod MCP server ({}=off, or a server \
+                 reached over HTTP without ISOPOD_MCP_HOST_IO=on). Pass the data \
                  inline via `stdin`, or read the result from `stdout`, or have the \
                  operator re-enable it.",
                 access.argument(),
@@ -774,6 +804,36 @@ mod tests {
         assert!(HostIo::from_env().read_enabled, "unset means on");
         if let Some(v) = restore {
             std::env::set_var("ISOPOD_MCP_STDIN_FILE", v);
+        }
+    }
+
+    #[test]
+    fn a_remote_server_has_host_io_off_until_the_operator_names_it() {
+        // Over HTTP the caller is not on this machine, so "unset means on" is
+        // the wrong default: both arguments are off unless switched on by name.
+        let restore = std::env::var_os("ISOPOD_MCP_HOST_IO");
+        std::env::remove_var("ISOPOD_MCP_HOST_IO");
+        let unset = HostIo::from_env_remote();
+        assert!(!unset.read_enabled && !unset.write_enabled, "unset is off");
+        let err = unset
+            .check("/etc/hostname", Access::Read)
+            .expect_err("refused");
+        assert!(
+            err.contains("ISOPOD_MCP_HOST_IO=on"),
+            "names the switch: {err}"
+        );
+        for value in ["off", "maybe", ""] {
+            std::env::set_var("ISOPOD_MCP_HOST_IO", value);
+            let io = HostIo::from_env_remote();
+            assert!(!io.read_enabled && !io.write_enabled, "{value:?} is off");
+        }
+        std::env::set_var("ISOPOD_MCP_HOST_IO", "on");
+        let on = HostIo::from_env_remote();
+        assert!(on.read_enabled && on.write_enabled, "explicit on");
+        assert!(on.root.is_some(), "and still confined to a root");
+        match restore {
+            Some(v) => std::env::set_var("ISOPOD_MCP_HOST_IO", v),
+            None => std::env::remove_var("ISOPOD_MCP_HOST_IO"),
         }
     }
 

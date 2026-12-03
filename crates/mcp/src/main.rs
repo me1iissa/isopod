@@ -46,6 +46,7 @@ use isopod_core::vm::{self, RunOptions, RunReport};
 use tracing::Instrument as _;
 
 mod hostio;
+mod http;
 use hostio::{Access, HostIo};
 
 /// Server instructions surfaced to the MCP client at initialize time. With tool
@@ -821,7 +822,11 @@ fn spawn_auto_gc(trigger: &'static str) {
 impl Isopod {
     /// Construct the server with its tool router wired up.
     fn new() -> Self {
-        let host_io = HostIo::from_env();
+        Self::with_host_io(HostIo::from_env())
+    }
+
+    /// Construct the server with an already-resolved host-I/O policy.
+    fn with_host_io(host_io: HostIo) -> Self {
         // Logged at boot, not on first use: a confinement an operator cannot see
         // is one they will not notice is wrong until a call fails.
         tracing::info!("host file I/O: {}", host_io.describe());
@@ -1288,14 +1293,45 @@ impl ServerHandler for Isopod {
     }
 }
 
-/// Serve the isopod MCP server over stdio until the client disconnects.
+/// `isopod-mcp` with no arguments is the stdio server an MCP client spawns.
+/// `--http` serves the same tools to a client that cannot spawn it.
+#[derive(Debug, clap::Parser)]
+#[command(name = "isopod-mcp", version, about = "isopod MCP server")]
+struct Args {
+    /// Serve streamable HTTP at `http://ADDR/mcp` instead of stdio. ADDR must be
+    /// a loopback address, e.g. `127.0.0.1:8765`; reach it from elsewhere
+    /// through an SSH tunnel or a TLS reverse proxy. Requires a bearer token.
+    #[arg(long, value_name = "ADDR")]
+    http: Option<std::net::SocketAddr>,
+    /// An extra `Host` header value to accept, as `name` or `name:port`. Needed
+    /// when the client reaches the socket under another name, e.g.
+    /// `host.docker.internal:8765` behind a tunnel. Repeatable.
+    #[arg(long = "http-host", value_name = "HOST", requires = "http")]
+    http_host: Vec<String>,
+    /// Read the bearer token from this file (owner-only permissions) instead of
+    /// `ISOPOD_MCP_HTTP_TOKEN`.
+    #[arg(long, value_name = "PATH", requires = "http")]
+    token_file: Option<std::path::PathBuf>,
+}
+
+/// Serve the isopod MCP server: over stdio until the client disconnects, or
+/// over HTTP until interrupted.
 ///
 /// Diagnostics are directed to stderr so they never corrupt the JSON-RPC stream
 /// on stdout.
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+    let args = <Args as clap::Parser>::parse();
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+        // Over HTTP every request is its own short-lived rmcp service, and
+        // rmcp logs three `info` lines for each. Quiet by default; `RUST_LOG`
+        // still overrides.
+        tracing_subscriber::EnvFilter::new(if args.http.is_some() {
+            "info,rmcp::service=warn"
+        } else {
+            "info"
+        })
+    });
     // Span-close lines (with busy/idle timings) for the run-pipeline phase
     // spans — but only when the operator set `RUST_LOG` (e.g. `isopod=debug`).
     // Unset, the writer prints events only, so the server's default stderr is
@@ -1310,6 +1346,17 @@ async fn main() -> anyhow::Result<()> {
         .with_env_filter(filter)
         .with_span_events(span_events)
         .init();
+
+    if let Some(addr) = args.http {
+        // Everything that can refuse to start does so before the first sweep
+        // or socket: a server that is not going to serve should say so at once.
+        let token = http::Token::load(args.token_file.as_deref())?;
+        let listener = http::bind(addr).await?;
+        tracing::info!("isopod-mcp starting (rmcp streamable HTTP transport)");
+        spawn_auto_gc("startup");
+        let server = Isopod::with_host_io(HostIo::from_env_remote());
+        return http::serve(listener, server, args.http_host, token, http::interrupted()).await;
+    }
 
     tracing::info!("isopod-mcp starting (rmcp stdio transport)");
     // Sweep leftovers from previous sessions (orphaned firecrackers, old VM

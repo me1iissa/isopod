@@ -6,6 +6,45 @@ All notable changes to isopod. The format follows
 features or breaking changes, patch = fixes). See CONTRIBUTING.md §
 Versioning for the policy.
 
+## [0.23.0] — 2026-12-03
+
+`isopod-mcp` can now serve a client that cannot spawn it.
+
+### Added — `isopod-mcp --http`, MCP over streamable HTTP
+
+The server has only ever spoken stdio, which means the client has to be able
+to start it as a child process on the isopod host. Open WebUI in a container
+cannot, and neither can an agent on another machine. `isopod-mcp --http
+127.0.0.1:8765` serves the same seven tools at `http://127.0.0.1:8765/mcp`.
+
+Every caller of that socket can run code in a VM on the host, so it is built
+to be hard to expose by accident:
+
+- **A bearer token is required.** The server refuses to start without
+  `--token-file` (which must be mode 600) or `ISOPOD_MCP_HTTP_TOKEN`, of at
+  least 32 characters. The comparison is constant-time, and a request without
+  the token gets `401` before its path or `Host` is looked at.
+- **Loopback only.** Any other bind address is refused: there is no TLS in the
+  server, so the token must not cross a network in clear. A remote client
+  comes in through an SSH forward or a TLS reverse proxy.
+- **`Host` is validated**, against the loopback names plus any passed with
+  `--http-host`, which closes DNS rebinding from a browser on the host.
+- **`stdin_file` and `copy_out` are off** unless the server is started with
+  `ISOPOD_MCP_HOST_IO=on`. They name paths on the server's machine, which a
+  remote caller is not on; over stdio they stay on, as before.
+
+Requests are served statelessly, answered as JSON or as an event stream when
+a long run sends progress first. Verified against Open WebUI 0.9.5 on another
+machine, reaching the server through an SSH remote forward: its MCP client
+lists the tools and runs a command in a VM. Setup is in
+[docs/mcp-usage.md](docs/mcp-usage.md#option-3-over-http-for-a-client-that-cannot-spawn-the-server).
+
+### Changed
+
+- `isopod-mcp` now parses its command line: `--help` and `--version` work,
+  and an unknown argument is an error instead of being ignored. With no
+  arguments it is the stdio server it always was.
+
 ## [0.22.0] — 2026-12-03
 
 The Claude Code plugin now makes the sandbox the default place to execute

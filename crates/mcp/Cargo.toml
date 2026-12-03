@@ -1,6 +1,6 @@
 [package]
 name = "isopod-mcp"
-description = "isopod MCP server: rmcp 3 stdio server exposing sandbox_run and stage/vm tools over the Model Context Protocol."
+description = "isopod MCP server: rmcp 3 stdio (and optional loopback HTTP) server exposing sandbox_run and stage/vm tools over the Model Context Protocol."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -14,7 +14,16 @@ path = "src/main.rs"
 # Default features are off so only what a stdio server needs is compiled: the
 # defaults also pull in `chrono` (timestamps on annotations, unused here) and
 # `base64`.
-rmcp = { version = "3.12", default-features = false, features = ["server", "macros", "transport-io"] }
+rmcp = { version = "3.12", default-features = false, features = ["server", "macros", "transport-io", "transport-streamable-http-server"] }
+# `--http`: the streamable-HTTP transport is a tower service; these serve it on
+# a loopback socket. All four are already in the tree through rmcp's feature.
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+bytes = { workspace = true }
+# Constant-time comparison of the bearer token.
+subtle = "2"
+clap = { workspace = true }
 # schemars derive for tool parameter structs (rmcp re-exports it, but a direct
 # dep keeps `#[derive(JsonSchema)]` ergonomic and version-pinned).
 schemars = "1"
