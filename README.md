@@ -75,7 +75,8 @@ sudo ./target/release/isopod setup
 ```
 
 To drive it from **Claude Code**, install the plugin — it registers the MCP server
-and a workflow skill in one step:
+and a workflow skill, and tells each session to execute in the sandbox by
+default rather than on your machine:
 
 ```
 /plugin marketplace add me1iissa/isopod
@@ -89,6 +90,11 @@ into your client; it does not contain isopod, because a sandbox also needs
 `/dev/kvm`, a Firecracker binary, guest images and one `sudo isopod setup`. If the
 server cannot be found, the plugin says so and prints these steps rather than
 failing silently.
+
+By default the plugin only advises (`nudge`). Set its **Sandbox mode** option to
+`enforce` and host `Bash` is left with file inspection, `git` and `gh` while
+everything else is sent to the VM, or to `off` for no steering at all — see
+[Making the sandbox the default](docs/mcp-usage.md#making-the-sandbox-the-default).
 
 Or register the MCP server directly, without the plugin:
 
@@ -333,7 +339,7 @@ isopod image ls                        # built flavors and imported images, one 
 isopod image rm alpine-3.20            # refused while a stage records it as its base
 ```
 
-Every subcommand prints exactly one JSON object to stdout (human-readable logs go to stderr), so the CLI, the MCP server, humans, and CI all drive the same core.
+Every subcommand prints exactly one JSON object to stdout (human-readable logs go to stderr), so the CLI, the MCP server, humans, and CI all drive the same core. The one exception is `isopod hook`, which the Claude Code plugin calls: it reads a hook's JSON on stdin and prints a decision, or nothing when it has none.
 
 ### Where a run's time goes
 

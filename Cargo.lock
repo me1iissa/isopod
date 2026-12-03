@@ -890,7 +890,7 @@ checksum = "a6cb138bb79a146c1bd460005623e142ef0181e3d0219cb493e02f7d08a35695"
 
 [[package]]
 name = "isopod-cli"
-version = "0.21.1"
+version = "0.22.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -902,7 +902,7 @@ dependencies = [
 
 [[package]]
 name = "isopod-core"
-version = "0.21.1"
+version = "0.22.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -929,7 +929,7 @@ dependencies = [
 
 [[package]]
 name = "isopod-fc"
-version = "0.21.1"
+version = "0.22.0"
 dependencies = [
  "libc",
  "reqwest",
@@ -943,7 +943,7 @@ dependencies = [
 
 [[package]]
 name = "isopod-guest-agent"
-version = "0.21.1"
+version = "0.22.0"
 dependencies = [
  "isopod-core",
  "isopod-fc",
@@ -955,7 +955,7 @@ dependencies = [
 
 [[package]]
 name = "isopod-jail"
-version = "0.21.1"
+version = "0.22.0"
 dependencies = [
  "libc",
  "tempfile",
@@ -963,7 +963,7 @@ dependencies = [
 
 [[package]]
 name = "isopod-mcp"
-version = "0.21.1"
+version = "0.22.0"
 dependencies = [
  "anyhow",
  "isopod-core",
@@ -979,7 +979,7 @@ dependencies = [
 
 [[package]]
 name = "isopod-oci-registry"
-version = "0.21.1"
+version = "0.22.0"
 dependencies = [
  "flate2",
  "hex",
@@ -996,7 +996,7 @@ dependencies = [
 
 [[package]]
 name = "isopod-oci-unpack"
-version = "0.21.1"
+version = "0.22.0"
 dependencies = [
  "flate2",
  "hex",
@@ -1010,7 +1010,7 @@ dependencies = [
 
 [[package]]
 name = "isopod-proto"
-version = "0.21.1"
+version = "0.22.0"
 dependencies = [
  "base64",
  "serde",

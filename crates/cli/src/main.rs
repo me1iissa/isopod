@@ -4,6 +4,9 @@
 //! prints exactly one JSON object to stdout (human logs to stderr), and
 //! persists any cross-invocation state under ~/.isopod so any caller
 //! (Claude Code, human shell, CI) can resume.
+//!
+//! `hook` is the exception to "exactly one": it answers a Claude Code hook, and
+//! for a hook, printing nothing is the answer "no opinion" (see [`hook`]).
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -16,6 +19,8 @@ use isopod_core::vm::{
     self, DevBootOptions, RunOptions, DEFAULT_MEM_MIB, DEFAULT_RUN_FLAVOR, DEFAULT_VCPUS,
 };
 use serde::Serialize;
+
+mod hook;
 
 #[derive(Parser)]
 #[command(name = "isopod", version, about = "Firecracker-based agentic sandbox")]
@@ -56,6 +61,12 @@ enum Command {
     },
     /// Provision host networking (run once as root via sudo); `--remove` tears it down
     Setup(SetupArgs),
+    /// Claude Code hook handlers for the plugin (reads the hook's JSON on stdin)
+    Hook {
+        /// Which hook to answer.
+        #[arg(value_enum)]
+        event: hook::Event,
+    },
 }
 
 #[derive(Args)]
@@ -356,6 +367,7 @@ fn main() {
         Command::Vm { command } => run_vm(command),
         Command::Warmpool { command } => run_warmpool(command),
         Command::Setup(args) => run_setup(args),
+        Command::Hook { event } => hook::run(event),
     };
     std::process::exit(code);
 }

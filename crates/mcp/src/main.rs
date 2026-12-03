@@ -48,15 +48,19 @@ use tracing::Instrument as _;
 mod hostio;
 use hostio::{Access, HostIo};
 
-/// Server instructions surfaced to the MCP client at initialize time. Kept under
-/// 2 KiB and front-loaded with trigger phrases (tool-search reads this to decide
-/// when to reach for isopod).
+/// Server instructions surfaced to the MCP client at initialize time. With tool
+/// search on, this is the only text about isopod a client is certain to show
+/// the model before it picks a tool, so it opens with the decision that matters:
+/// execute here, not on the host. Kept under 2 KiB, the limit older Claude Code
+/// releases cut instructions at.
 const INSTRUCTIONS: &str = "\
-Use isopod to run or experiment with shell commands and code inside a disposable, \
-hardware-isolated Firecracker microVM — a fast (~0.4 s boot) sandbox that is destroyed after \
-each call. Reach for `sandbox_run` whenever you want to execute code without touching the \
-host: trying a snippet, running a build or a test, installing packages, or running \
-untrusted/experimental commands.\n\n\
+isopod runs shell commands in a disposable, hardware-isolated Firecracker microVM (~0.4 s boot, \
+destroyed after each call). Make `sandbox_run` your DEFAULT way to execute things rather than \
+the host shell: trying a snippet or script, installing packages, running a build or tests, and \
+above all running anything downloaded or untrusted. Keep the host shell for reading and \
+editing the working tree, git, and commands whose effect must land on this machine. The VM \
+starts without the project's files: pass an archive of them as `stdin_file` and unpack it in \
+`cmd`.\n\n\
 Persistence works through STAGES, not long-lived sandboxes. Every `sandbox_run` is ephemeral \
 (boot -> exec -> destroy). To keep state (installed packages, built artifacts, a prepared \
 project), pass `commit_as: \"<label>\"`; on a clean exit (code 0) it freezes the sandbox's \
@@ -150,11 +154,19 @@ async fn read_stdin_file_limited(path: &std::path::Path, limit: u64) -> Result<V
     Ok(bytes)
 }
 
-/// The `_meta` map attached to the `sandbox_run` tool definition, declaring the
-/// Anthropic max-result-size hint. Referenced by the `#[tool(meta = …)]`
-/// attribute on [`Isopod::sandbox_run`].
+/// The `_meta` map attached to the `sandbox_run` tool definition. Referenced by
+/// the `#[tool(meta = …)]` attribute on [`Isopod::sandbox_run`].
+///
+/// * `anthropic/maxResultSizeChars` — the inline output-size hint.
+/// * `anthropic/alwaysLoad` — keep this one tool's schema in the model's
+///   context instead of deferring it behind tool search. A deferred tool is a
+///   name in a list; the model has to go looking before it can call it, and it
+///   does not go looking for a way to run a command when `Bash` is already in
+///   front of it. The other tools stay deferred: they are housekeeping, found
+///   when wanted.
 fn sandbox_run_meta() -> MetaObject {
     let mut meta = MetaObject::new();
+    meta.insert("anthropic/alwaysLoad".to_string(), serde_json::json!(true));
     meta.insert(
         "anthropic/maxResultSizeChars".to_string(),
         serde_json::json!(MAX_RESULT_SIZE_CHARS),
@@ -1426,9 +1438,39 @@ mod tests {
             meta.get("anthropic/maxResultSizeChars"),
             Some(&serde_json::json!(MAX_RESULT_SIZE_CHARS))
         );
+        assert_eq!(
+            meta.get("anthropic/alwaysLoad"),
+            Some(&serde_json::json!(true)),
+            "sandbox_run must not be deferred behind tool search"
+        );
         assert!(
             run.output_schema.is_some(),
             "sandbox_run advertises a structured output schema"
+        );
+    }
+
+    /// Only `sandbox_run` is pinned into context; every always-loaded schema is
+    /// paid for in each session whether or not the tool is used.
+    #[test]
+    fn only_sandbox_run_is_always_loaded() {
+        let server = Isopod::new();
+        for tool in server.tool_router.list_all() {
+            let pinned = tool
+                .meta
+                .as_ref()
+                .is_some_and(|m| m.get("anthropic/alwaysLoad").is_some());
+            assert_eq!(pinned, tool.name == "sandbox_run", "{}", tool.name);
+        }
+    }
+
+    /// The instructions open with the routing decision, since the opening is
+    /// what survives truncation and what a skimming model reads.
+    #[test]
+    fn instructions_lead_with_the_default() {
+        let lead = &INSTRUCTIONS[..INSTRUCTIONS.len().min(400)];
+        assert!(
+            lead.contains("sandbox_run") && lead.contains("DEFAULT"),
+            "{lead}"
         );
     }
 

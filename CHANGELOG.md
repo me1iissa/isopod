@@ -6,6 +6,59 @@ All notable changes to isopod. The format follows
 features or breaking changes, patch = fixes). See CONTRIBUTING.md §
 Versioning for the policy.
 
+## [0.22.0] — 2026-12-03
+
+The Claude Code plugin now makes the sandbox the default place to execute
+things, and — for the first time since 0.20.1 — actually starts.
+
+### Fixed — the plugin's MCP server never connected
+
+Since 0.20.1 `plugin.json` has pointed the server at
+`${CLAUDE_PLUGIN_ROOT}/isopod-mcp`, while the launcher it meant lives in
+`.claude-plugin/`. Every plugin install failed with `ENOENT` and the session
+had no isopod tools in it; only a server registered by hand with
+`claude mcp add` worked. The manifest now names the real path, and a test
+resolves every program the manifest and the hooks file name and requires an
+executable there.
+
+### Added — the sandbox as the default, not an afterthought
+
+Connecting the server was not enough. Given "write a small script and run
+it", a session with isopod connected and nothing else ran it on the host with
+`Bash`. Three changes, measured against that prompt:
+
+- **`sandbox_run` is always loaded.** It carries `anthropic/alwaysLoad`, so
+  its schema is in context from the first turn instead of sitting behind tool
+  search.
+- **Sessions are told.** `SessionStart` and `SubagentStart` hooks add a short
+  paragraph: execute in the sandbox by default, keep file work, `git` and `gh`
+  on the host, and here is how to get the project's files into the VM. With
+  this the same prompt runs in the VM, and "run this project's tests" archives
+  the tree, runs it in the VM and cleans up.
+- **Optionally, the host refuses.** A new plugin option, **Sandbox mode**:
+  `off`, `nudge` (the default, advice only) or `enforce`. In `enforce` a
+  `PreToolUse` hook refuses host `Bash` commands that are not host work —
+  anything beyond file inspection, `git`, `gh` and shell builtins — and names
+  `sandbox_run` in the refusal. **Host commands** adds your own tools to the
+  host side.
+
+`enforce` routes; it does not contain. Its allowlist includes `git`, `find`
+and `xargs`, and it judges a command by its text. See
+docs/mcp-usage.md § Making the sandbox the default.
+
+The handlers are a new CLI subcommand, `isopod hook context|bash`. They fail
+open: without `/dev/kvm`, without `isopod`, or with an older `isopod`, they
+say nothing and refuse nothing.
+
+### Changed
+
+- **Installing or updating the plugin changes what sessions do**: in the
+  default `nudge` mode Claude will reach for the sandbox for execution it used
+  to do on the host. Set Sandbox mode to `off` to keep the old behaviour.
+- The server instructions and the skill's trigger text now lead with "execute
+  here by default" rather than "when asked for a sandbox", and the skill
+  documents running the current project in the VM.
+
 ## [0.21.1] — 2026-12-02
 
 Dependencies. Clears the daily advisory check, red since 2026-11-09. No
