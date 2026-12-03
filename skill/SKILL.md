@@ -1,7 +1,7 @@
 ---
 name: isopod
-description: Boot isolated Firecracker microVM sandboxes to run code, test untrusted commands, or build a reusable environment stage (install deps once, fork forever). Wraps the isopod MCP tools sandbox_run, stage_list/stage_info/stage_rm, vm_list/vm_gc.
-when_to_use: Use when the user asks to run code in a sandbox, execute something in an isolated VM, test untrusted code or a script safely, install packages once and reuse that environment, fork or snapshot a dev environment, or manage isopod stages/VMs. Trigger phrases -- "run this in a sandbox", "isolated VM", "test untrusted code", "sandbox this script", "build a reusable environment stage", "set up an environment with X and reuse it", "fork my sandbox".
+description: Run code in a disposable Firecracker microVM instead of on the host. The default place to execute things — snippets, scripts, package installs, builds, tests, and anything downloaded or untrusted — plus reusable environment stages (install deps once, fork forever). Covers the isopod MCP tools sandbox_run, stage_list/stage_info/stage_rm, vm_list/vm_gc, image_list.
+when_to_use: Use before executing code or commands that do not have to run on the host - trying a snippet or script, installing packages (pip, npm, apk, cargo install), running a build or a test suite, running a cloned repo, an install script or other code not written in this session, or anything destructive or experimental. Also when the user asks for a sandbox or an isolated VM, wants an environment built once and reused, or wants to see what a dependency connects to. Not needed for reading, searching and editing files, or for git and gh.
 ---
 
 # isopod: Firecracker-microVM sandboxes
@@ -34,6 +34,38 @@ Omit `stage` and it defaults to `stage="base"` — a fresh VM on top of the
 committed layers, which is why plain `pip install requests` or `npm install`
 just works with no setup call first. If you truly want the minimal legacy
 image with no toolchain, that's a deliberate opt-out, not the default path.
+
+## Running this project in the sandbox
+
+The VM starts from a base image and has none of the project's files. Getting
+them in is one archive and one argument:
+
+```
+# 1. On the host (Bash): archive the tree INSIDE the project directory —
+#    stdin_file is confined to it. Committed state:
+git archive --format=tar -o .isopod-src.tar HEAD
+#    ...or the working tree as it is now, minus what git ignores:
+git ls-files -co --exclude-standard -z | tar --null -T - -cf .isopod-src.tar
+
+# 2. In the sandbox: unpack and run.
+sandbox_run(
+  stdin_file=".isopod-src.tar",
+  cmd="mkdir /work && tar -x -C /work && cd /work && npm ci && npm test"
+)
+
+# 3. On the host: rm .isopod-src.tar
+```
+
+Archive with `git ls-files` rather than a bare `tar .` so ignored files —
+`.env`, `node_modules`, `target/` — stay out of the VM: they are either secrets
+or bulk. For a project whose dependencies take a while to install, do the
+install once with `commit_as="<project>/deps"` and pass `stage="<project>/deps"`
+on later runs; only the source archive changes between them. Results come back
+in `stdout`; files come back with `copy_out`.
+
+What still belongs on the host: reading, searching and editing files, `git`,
+`gh`, and commands whose effect has to land on this machine (a dev server the
+user is looking at, docker, a GPU, their installed toolchain).
 
 ## Building and reusing an environment: commit → fork
 

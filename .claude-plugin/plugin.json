@@ -2,8 +2,8 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "isopod",
   "displayName": "isopod",
-  "version": "0.21.1",
-  "description": "Firecracker-microVM sandbox for Claude Code: ephemeral sandbox_run plus content-addressed environment stages (commit/fork), exposed as MCP tools with a workflow skill.",
+  "version": "0.22.0",
+  "description": "Firecracker-microVM sandbox for Claude Code: ephemeral sandbox_run plus content-addressed environment stages (commit/fork), exposed as MCP tools with a workflow skill, and hooks that make the sandbox the default place to execute things.",
   "license": "Apache-2.0",
   "author": {
     "name": "me1iissa",
@@ -21,8 +21,27 @@
   ],
   "mcpServers": {
     "isopod": {
-      "command": "${CLAUDE_PLUGIN_ROOT}/isopod-mcp",
+      "command": "${CLAUDE_PLUGIN_ROOT}/.claude-plugin/isopod-mcp",
       "args": []
+    }
+  },
+  "userConfig": {
+    "sandbox_mode": {
+      "type": "string",
+      "title": "Sandbox mode",
+      "description": "How strongly Claude is steered to run things in the sandbox instead of on this machine. off: no steering. nudge: each session is told the sandbox is the default place to execute code. enforce: also refuse host Bash commands that are not host work (file inspection, git, gh), so execution has to go to the sandbox.",
+      "options": [
+        "off",
+        "nudge",
+        "enforce"
+      ],
+      "default": "nudge"
+    },
+    "host_commands": {
+      "type": "string",
+      "title": "Host commands",
+      "description": "Extra command names that enforce mode leaves on this machine, separated by spaces or commas (for example: cargo make docker). Has no effect in the other modes.",
+      "default": ""
     }
   },
   "homepage": "https://me1iissa.github.io/isopod/",

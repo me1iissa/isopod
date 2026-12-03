@@ -1,0 +1,47 @@
+#!/bin/sh
+# Run one of isopod's Claude Code hook handlers: `run context` or `run bash`.
+#
+# The handlers live in the isopod CLI (`isopod hook <event>`), not here: the
+# decision about which commands are host work is logic worth testing, and a
+# shell script in a plugin directory is not where tested logic lives. This file
+# only finds that CLI, the same way the MCP launcher next door finds the server.
+#
+# It never fails. Claude Code treats a hook's exit code 2 as "block the tool
+# call", so a missing isopod, or one too old to know the `hook` subcommand,
+# would otherwise turn into a session where Bash is refused for no reason
+# anyone can see. Any problem here means "no opinion": print nothing, exit 0.
+set -u
+
+event="${1:-}"
+[ -n "$event" ] || exit 0
+
+find_isopod() {
+    # A dev checkout wins, as it does for the MCP server.
+    if [ -n "${CLAUDE_PLUGIN_ROOT:-}" ] && [ -x "$CLAUDE_PLUGIN_ROOT/target/release/isopod" ]; then
+        echo "$CLAUDE_PLUGIN_ROOT/target/release/isopod"
+        return 0
+    fi
+    # An install that is not on PATH is named by ISOPOD_MCP_BIN; the CLI sits
+    # beside the server in every packaging isopod ships.
+    if [ -n "${ISOPOD_MCP_BIN:-}" ] && [ -x "$(dirname "$ISOPOD_MCP_BIN")/isopod" ]; then
+        echo "$(dirname "$ISOPOD_MCP_BIN")/isopod"
+        return 0
+    fi
+    if command -v isopod >/dev/null 2>&1; then
+        command -v isopod
+        return 0
+    fi
+    for candidate in "$HOME/.local/bin/isopod" /usr/local/bin/isopod /usr/bin/isopod; do
+        if [ -x "$candidate" ]; then
+            echo "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
+bin=$(find_isopod) || exit 0
+# The hook's JSON arrives on stdin and is inherited by the handler.
+out=$("$bin" hook "$event" 2>/dev/null) || exit 0
+[ -n "$out" ] && printf '%s\n' "$out"
+exit 0

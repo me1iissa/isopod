@@ -56,8 +56,10 @@ is `{"mcpServers":{"isopod":{"command":"${CLAUDE_PROJECT_DIR:-.}/target/release/
 
 ## Option 2: as a Claude Code plugin
 
-`.claude-plugin/plugin.json` at the repo root bundles both the skill
-(`skill/SKILL.md`) and the MCP server:
+`.claude-plugin/plugin.json` at the repo root bundles the skill
+(`skill/SKILL.md`), the MCP server, and the hooks in `hooks/hooks.json` that
+make the sandbox the default place to execute things (see
+[Making the sandbox the default](#making-the-sandbox-the-default)):
 
 ```json
 {
@@ -66,10 +68,11 @@ is `{"mcpServers":{"isopod":{"command":"${CLAUDE_PROJECT_DIR:-.}/target/release/
   "skills": ["./skill"],
   "mcpServers": {
     "isopod": {
-      "command": "${CLAUDE_PLUGIN_ROOT}/target/release/isopod-mcp",
+      "command": "${CLAUDE_PLUGIN_ROOT}/.claude-plugin/isopod-mcp",
       "args": []
     }
-  }
+  },
+  "userConfig": { "sandbox_mode": { "...": "off | nudge | enforce" } }
 }
 ```
 
@@ -81,8 +84,10 @@ in place with
 claude --plugin-dir /absolute/path/to/isopod
 ```
 
-and the server command resolves to that same checkout's freshly-built
-binary — no separate install/copy step, no stale binary after a rebuild.
+and the launcher uses that same checkout's `target/release` build when there
+is one — no separate install or copy step. Build with `--release` first: the
+launcher and the hooks both look in `target/release`, and a stale binary there
+is what they will run.
 
 This intentionally differs from the project-scope `.mcp.json` above (which
 uses `${CLAUDE_PROJECT_DIR}` instead of `${CLAUDE_PLUGIN_ROOT}`): a
@@ -115,7 +120,7 @@ declares one and the release tooling keeps it in lockstep with the workspace;
 a second copy here would be a third place to bump and the first to drift.
 
 Note on distribution: the plugin's `command` is a small launcher,
-`${CLAUDE_PLUGIN_ROOT}/isopod-mcp`, which finds the server wherever isopod was
+`${CLAUDE_PLUGIN_ROOT}/.claude-plugin/isopod-mcp`, which finds the server wherever isopod was
 installed. It prefers a `target/release` build in the plugin root (so a dev
 checkout loaded with `--plugin-dir` uses your own build), then `$ISOPOD_MCP_BIN`,
 then `isopod-mcp` on `PATH`, then the usual install locations — which matters for
@@ -128,6 +133,76 @@ sandbox still needs `/dev/kvm`, a Firecracker binary, guest images and one
 `sudo isopod setup`. That plugin would connect cleanly and then fail on the
 first `sandbox_run`, which is a worse failure than refusing at startup — it
 arrives later and looks like a bug rather than a missing install.
+
+## Making the sandbox the default
+
+Registering an MCP server gives Claude Code a tool; it does not make Claude
+use it. `Bash` is always in front of the model, needs no lookup and already has
+the project's files, so "run this" goes to the host unless something says
+otherwise at the moment the tool is chosen. Measured with the same prompt
+("write a small Python script … and run it"), a session with isopod connected
+but no steering ran the script on the host; with the plugin's hooks it ran in
+the VM.
+
+The plugin does three things about it:
+
+1. **`sandbox_run` stays loaded.** With tool search on, an MCP tool is a name
+   in a list until the model searches for it. `sandbox_run` carries
+   `anthropic/alwaysLoad` in its `_meta`, so its schema is in context from the
+   first turn. The housekeeping tools stay deferred.
+2. **Each session is told.** A `SessionStart` hook (re-run after compaction,
+   and a `SubagentStart` hook for subagents) adds a short paragraph: the
+   sandbox is the default place to execute things, what still belongs on the
+   host, and how to get the project's files into the VM.
+3. **Optionally, the host refuses.** In `enforce` mode a `PreToolUse` hook on
+   `Bash` turns away commands that are not host work, with a reason that names
+   `sandbox_run`. The model makes that call instead.
+
+The mode is the plugin's **Sandbox mode** option (`/plugin` → isopod →
+configure):
+
+| Mode | Effect |
+|---|---|
+| `off` | No steering. The tools and the skill are still there. |
+| `nudge` (default) | Sessions are told the sandbox is the default. Nothing is refused. |
+| `enforce` | As `nudge`, and host `Bash` runs only host work. |
+
+"Host work" in `enforce` is an allowlist: looking at and arranging files (`ls`,
+`cat`, `grep`, `find`, `sed`, `cp`, `mv`, `rm`, `tar` …), `git`, `gh`, and shell
+builtins. Everything else — interpreters, package managers, build tools,
+`./scripts`, `sudo`, `eval`, and any command line the hook cannot read — is
+sent to the sandbox. Every command in a pipeline, a `&&` chain, a `$(…)`
+substitution or a `find -exec` is judged, so `ls && python3 x.py` is refused
+for its second half. To keep your own tools on the host, list them in the
+**Host commands** option (`cargo make docker`).
+
+`enforce` is a routing policy, **not a security boundary**. `git`, `find` and
+`xargs` are on the allowlist and each can be made to run anything; the
+decision is made from a command's text. It makes the cooperative path land in
+the VM. It does not contain a model that is trying to reach the host — the VM
+is the boundary, for the work that goes into it.
+
+The hooks fail open. On a host that cannot open `/dev/kvm`, with no `isopod`
+installed, or with an `isopod` older than 0.22.0, they print nothing and
+refuse nothing: a hook that blocked `Bash` while the sandbox was unavailable
+would leave a session unable to run anything at all.
+
+To spare yourself a permission prompt on every sandbox call while keeping one
+on host `Bash`, allow the tool in `~/.claude/settings.json`:
+
+```json
+{ "permissions": { "allow": ["mcp__plugin_isopod_isopod__sandbox_run"] } }
+```
+
+Weigh that before doing it: `sandbox_run` can read files under the project
+directory (`stdin_file`) and, with networking on, send them somewhere. The
+prompt is where you would notice.
+
+The hooks ship with the plugin only. A server registered with `claude mcp add`
+or a project `.mcp.json` gets the always-loaded tool and the server
+instructions, and no hooks; to add them by hand, copy `hooks/hooks.json` into
+your settings with `isopod hook context` and `isopod hook bash` as the
+commands, and set `CLAUDE_PLUGIN_OPTION_SANDBOX_MODE` yourself.
 
 ## What one `sandbox_run` call does
 
