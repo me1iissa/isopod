@@ -8,10 +8,15 @@
 # Cargo.lock as code and demands a workspace version bump alongside any change
 # to it; Dependabot cannot author that bump, so every cargo update PR would
 # arrive permanently red. Actions PRs pass because .github/ is exempt from the
-# guard. Cargo *security* updates are covered instead by Dependabot alerts +
-# security updates — a repo-settings toggle, not a line in this file — where
-# each rare security PR genuinely is a code wave for the maintainer to
-# version-bump by hand. `gitsubmodule` is also deliberately absent: the
+# guard. Cargo *security* updates come from two places. Dependabot alerts +
+# security updates — a repo-settings toggle, not a line in this file — raise
+# a PR for anything in GitHub's advisory database, and each rare security PR
+# genuinely is a code wave for the maintainer to version-bump by hand. That
+# database is not RustSec: the two rmcp advisories closed in 0.21.1 were
+# never in it and produced no alert, and it carries no unmaintained notices
+# or yanked releases at all. Those are caught only by the daily cron in
+# advisories.yml, which opens a tracking issue when it goes red.
+# `gitsubmodule` is also deliberately absent: the
 # vendor/firecracker pin is load-bearing and release-gated, and an auto-PR
 # proposing the next Firecracker the day it tags would be noise with a red
 # version guard attached.
